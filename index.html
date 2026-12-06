@@ -87,6 +87,19 @@ pre.code{background:var(--code);border:1px solid var(--plane);border-radius:10px
 .model{margin-top:8px;font:15px "IBM Plex Mono",ui-monospace,monospace}
 .fix{margin-top:10px;min-height:40px;padding:6px 12px;border:1px solid var(--plane);border-radius:8px;background:transparent;font-size:14px}
 .inerr{color:var(--bad);font-size:13px;width:100%;margin:0}
+.nb-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:14px}
+.nb-head h2{font-size:22px;margin:0}
+.nb{display:grid;gap:10px}
+.nb details{background:var(--bg);border:1px solid var(--plane);border-radius:12px;padding:0 14px}
+.nb summary{cursor:pointer;padding:12px 0;display:flex;gap:10px;align-items:baseline;list-style:none}
+.nb summary::-webkit-details-marker{display:none}
+.nb summary .tg{flex:none;font-size:12px;color:var(--mute);border:1px solid var(--plane);border-radius:999px;padding:1px 8px}
+.nb .body{padding:0 0 14px}
+.nb ol{margin:8px 0;padding-left:22px}
+.nb li.ok{color:var(--ok);font-weight:500}.nb li.mine{color:var(--bad);text-decoration:line-through}
+.nb .acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.nb .acts button{min-height:40px;font-size:14px}
+.retry{display:inline-block;font-size:12px;background:var(--y);color:var(--yink);border-radius:999px;padding:1px 8px;margin-left:6px}
 </style>
 <main class="band" style="padding-top:8px">
 <div class="wrap">
@@ -116,6 +129,11 @@ pre.code{background:var(--code);border:1px solid var(--plane);border-radius:10px
       <div class="bar"><i id="rbar" style="width:0%"></i></div>
       <div class="small" id="cnt">아직 푼 문제가 없어요</div>
       <button class="ghost" id="reset" style="margin-top:12px;min-height:40px;font-size:14px">기록 지우기</button>
+    </div>
+    <div class="box">
+      <div class="small">틀린 문제</div>
+      <div class="big" id="wcnt">0</div>
+      <button class="ghost" id="nbopen" style="margin-top:12px;min-height:40px;font-size:14px;width:100%">오답 노트 보기</button>
     </div>
     <div class="box">
       <div class="small" style="margin-bottom:8px">범위별 결과</div>
@@ -148,8 +166,9 @@ const $=s=>document.querySelector(s);
 let sel=new Set([0]);
 let cur=null, answered=false, prefetch=null, busy=false;
 let log={total:0,right:0,by:{},recent:[]};
-try{const s=JSON.parse(localStorage.getItem("sockquiz")||"null");if(s&&s.total!=null)log=s;const t=JSON.parse(localStorage.getItem("sockquiz_sel")||"null");if(Array.isArray(t)&&t.length)sel=new Set(t)}catch(e){}
-const save=()=>{try{localStorage.setItem("sockquiz",JSON.stringify(log));localStorage.setItem("sockquiz_sel",JSON.stringify([...sel]))}catch(e){}};
+let wrong=[];
+try{const s=JSON.parse(localStorage.getItem("sockquiz")||"null");if(s&&s.total!=null)log=s;const w=JSON.parse(localStorage.getItem("sockquiz_wrong")||"null");if(Array.isArray(w))wrong=w;const t=JSON.parse(localStorage.getItem("sockquiz_sel")||"null");if(Array.isArray(t)&&t.length)sel=new Set(t)}catch(e){}
+const save=()=>{try{localStorage.setItem("sockquiz",JSON.stringify(log));localStorage.setItem("sockquiz_sel",JSON.stringify([...sel]));localStorage.setItem("sockquiz_wrong",JSON.stringify(wrong))}catch(e){}};
 
 function drawChips(){
   const all=[{id:0,name:"전체"},...TOPICS];
@@ -159,6 +178,7 @@ function drawChips(){
     box.appendChild(b)});
 }
 function drawStats(){
+  $("#wcnt").textContent=wrong.length;
   if(!log.total){$("#rate").textContent="–";$("#rbar").style.width="0%";$("#cnt").textContent="아직 푼 문제가 없어요"}
   else{const p=Math.round(log.right/log.total*100);$("#rate").textContent=p+"%";$("#rbar").style.width=p+"%";$("#cnt").textContent=log.total+"문제 중 "+log.right+"개 정답"}
   const dl=$("#bytopic");dl.innerHTML="";const ks=Object.keys(log.by);
@@ -201,7 +221,7 @@ function showErr(e){
 function render(q){
   cur=q;answered=false;
   const qa=$("#qa");qa.innerHTML="";
-  const m=document.createElement("div");m.className="meta";m.textContent=q.topic.name+" · "+q.kind+" · "+$("#level").value;qa.appendChild(m);
+  const m=document.createElement("div");m.className="meta";m.textContent=q.topic.name+" · "+q.kind+(q.retry?"":" · "+$("#level").value);if(q.retry){const r=document.createElement("span");r.className="retry";r.textContent="다시 풀기";m.appendChild(r)}qa.appendChild(m);
   const h=document.createElement("p");h.className="q";h.textContent=q.question;qa.appendChild(h);
   if(q.code&&String(q.code).trim()){const pre=document.createElement("pre");pre.className="code";pre.textContent=q.code;qa.appendChild(pre)}
   if(q.kind==="주관식"){renderShort(q,qa);$("#hint").hidden=!q.hint;return}
@@ -210,11 +230,16 @@ function render(q){
   qa.appendChild(c);
   $("#hint").hidden=!q.hint;
 }
-function record(ok){
+function snap(my){return {question:cur.question,code:cur.code||"",kind:cur.kind,choices:cur.choices,answer:cur.answer,accept:cur.accept||[],hint:cur.hint||"",explanation:cur.explanation||"",topicId:cur.topic.id,my,at:Date.now()}}
+function record(ok,my){
+  if(cur.retry){if(ok){wrong=wrong.filter(w=>w.at!==cur.at)}save();drawStats();return}
+  if(!ok){wrong.unshift(snap(my));wrong=wrong.slice(0,100)}
   log.total++;if(ok)log.right++;const k=cur.topic.id;log.by[k]=log.by[k]||[0,0];if(ok)log.by[k][0]++;log.by[k][1]++;
   log.recent.unshift({q:cur.question.slice(0,60),ok});log.recent=log.recent.slice(0,20);save();drawStats();
 }
-function flip(ok){
+function flip(ok,my){
+  if(cur.retry){wrong=ok?wrong.filter(w=>w.at!==cur.at):wrong;save();drawStats();return}
+  if(ok){const i=wrong.findIndex(w=>w.question===cur.question);if(i>=0)wrong.splice(i,1)}else wrong.unshift(snap(my));
   const k=cur.topic.id;if(ok){log.right++;log.by[k][0]++}else{log.right--;log.by[k][0]--}
   if(log.recent[0])log.recent[0].ok=ok;save();drawStats();
 }
@@ -252,23 +277,55 @@ async function submitShort(user){
   if(comment){const c=document.createElement("div");c.style.marginTop="6px";c.textContent=comment;ex.appendChild(c)}
   const tx=document.createElement("div");tx.style.marginTop="6px";tx.textContent=cur.explanation||"";ex.appendChild(tx);
   $("#qa").appendChild(ex);
-  record(ok);
+  record(ok,user||"(모름)");
   if(user){
     let now=ok;const fx=document.createElement("button");fx.className="fix";
     const lab=()=>{fx.textContent=now?"채점이 틀렸어요 → 오답으로 바꾸기":"채점이 틀렸어요 → 정답으로 바꾸기"};lab();
-    fx.onclick=()=>{now=!now;flip(now);inp.classList.toggle("right",now);inp.classList.toggle("wrong",!now);st.textContent=now?"정답이에요 (직접 정정)":"아쉬워요 (직접 정정)";lab()};
+    fx.onclick=()=>{now=!now;flip(now,user);inp.classList.toggle("right",now);inp.classList.toggle("wrong",!now);st.textContent=now?"정답이에요 (직접 정정)":"아쉬워요 (직접 정정)";lab()};
     ex.appendChild(fx);
   }
-  prefetch=makeQuestion().catch(()=>null);
+  if(cur.retry)retryNote(ok);
+  if(!prefetch)prefetch=makeQuestion().catch(()=>null);
 }
 function pick(i){
   if(answered||!cur)return;answered=true;
   const bs=[...document.querySelectorAll(".ch")];bs.forEach(b=>b.disabled=true);
   bs[cur.answer].classList.add("right");const ok=i===cur.answer;if(!ok)bs[i].classList.add("wrong");
   const ex=document.createElement("div");ex.className="exp";const st=document.createElement("strong");st.textContent=ok?"정답이에요":"아쉬워요. 정답은 "+(cur.answer+1)+"번";const tx=document.createElement("div");tx.textContent=cur.explanation||"";ex.append(st,tx);$("#qa").appendChild(ex);
-  record(ok);
+  record(ok,i);
   $("#hint").hidden=true;
-  prefetch=makeQuestion().catch(()=>null);
+  if(cur.retry)retryNote(ok);
+  if(!prefetch)prefetch=makeQuestion().catch(()=>null);
+}
+function retryNote(ok){const p=document.createElement("p");p.className="small";p.style.marginTop="10px";p.textContent=ok?"맞혔어요. 오답 노트에서 뺐어요.":"아직 오답 노트에 남아 있어요.";$("#qa").appendChild(p)}
+function topicName(id){const t=TOPICS.find(x=>x.id===id);return t?t.name:""}
+function openNotebook(){
+  cur=null;answered=true;$("#hint").hidden=true;
+  const qa=$("#qa");qa.innerHTML="";
+  const hd=document.createElement("div");hd.className="nb-head";
+  const h=document.createElement("h2");h.textContent="오답 노트 ("+wrong.length+")";hd.appendChild(h);
+  if(wrong.length){const cl=document.createElement("button");cl.className="ghost";cl.style.minHeight="40px";cl.style.fontSize="14px";cl.textContent="전부 지우기";
+    let sure=false;cl.onclick=()=>{if(!sure){sure=true;cl.textContent="정말 지울까요? 한 번 더 누르세요";return}wrong=[];save();drawStats();openNotebook()};hd.appendChild(cl)}
+  qa.appendChild(hd);
+  if(!wrong.length){const p=document.createElement("p");p.className="small";p.textContent="아직 틀린 문제가 없어요. 틀린 문제는 여기에 자동으로 모여요.";qa.appendChild(p);return}
+  const list=document.createElement("div");list.className="nb";
+  wrong.forEach(w=>{
+    const d=document.createElement("details");
+    const sm=document.createElement("summary");const tg=document.createElement("span");tg.className="tg";tg.textContent=topicName(w.topicId).replace(/^\d+\.\s*/,"")+" · "+w.kind;const tq=document.createElement("span");tq.textContent=w.question;sm.append(tg,tq);d.appendChild(sm);
+    const b=document.createElement("div");b.className="body";
+    if(w.code&&String(w.code).trim()){const pre=document.createElement("pre");pre.className="code";pre.textContent=w.code;b.appendChild(pre)}
+    if(w.kind==="주관식"){
+      const a=document.createElement("div");a.className="model";a.textContent="내 답: "+w.my;const m=document.createElement("div");m.className="model";m.style.color="var(--ok)";m.textContent="모범 답: "+w.answer+(w.accept.length?"  (인정: "+w.accept.join(", ")+")":"");b.append(a,m);
+    }else{
+      const ol=document.createElement("ol");(w.choices||[]).forEach((c,i)=>{const li=document.createElement("li");li.textContent=c+(i===w.answer?"  ← 정답":i===w.my?"  ← 내 답":"");if(i===w.answer)li.className="ok";else if(i===w.my)li.className="mine";ol.appendChild(li)});b.appendChild(ol);
+    }
+    const ex=document.createElement("div");ex.className="exp";ex.style.marginTop="8px";ex.textContent=w.explanation;b.appendChild(ex);
+    const acts=document.createElement("div");acts.className="acts";
+    const rt=document.createElement("button");rt.className="go";rt.textContent="다시 풀기";rt.onclick=()=>{const q=Object.assign({},w,{topic:TOPICS.find(x=>x.id===w.topicId)||TOPICS[0],retry:true});render(q)};
+    const del=document.createElement("button");del.className="ghost";del.textContent="노트에서 빼기";del.onclick=()=>{wrong=wrong.filter(x=>x.at!==w.at);save();drawStats();openNotebook()};
+    acts.append(rt,del);b.appendChild(acts);d.appendChild(b);list.appendChild(d);
+  });
+  qa.appendChild(list);
 }
 async function next(){
   if(busy)return;busy=true;$("#next").disabled=true;
@@ -280,6 +337,7 @@ async function next(){
   busy=false;$("#next").disabled=false;
 }
 $("#next").onclick=next;
+$("#nbopen").onclick=openNotebook;
 $("#hint").onclick=()=>{if(!cur||!cur.hint)return;const p=document.createElement("p");p.className="small";p.style.marginTop="12px";p.textContent="힌트: "+cur.hint;$("#qa").appendChild(p);$("#hint").hidden=true};
 $("#reset").onclick=()=>{log={total:0,right:0,by:{},recent:[]};save();drawStats()};
 $("#level").onchange=()=>{prefetch=null};$("#kind").onchange=()=>{prefetch=null};
