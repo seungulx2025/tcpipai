@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>소켓 기말 퀴즈</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 시험 전날 쓰는 단정한 문제지. 군더더기 없이 문제와 해설만.
+   IDEA: 골든벨 화이트보드처럼 한 문제씩 크게 띄우는 답안지.
+   PICTURE: 첫 화면 대부분을 차지하는 문제 카드 (코드 블록 + 4지선다).
+   COLOUR and TYPE: 흰 바탕, 먹색, 콘크리트 회색 면, 골든벨 노랑 하나. Hanken Grotesk + Noto Sans KR, 코드는 IBM Plex Mono.
+   LAYOUT: 위에 범위 칩, 가운데 문제 카드, 오른쪽(좁으면 아래) 점수와 최근 기록. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#1a1a19);--ink:light-dark(#111111,#ecebe6);--mute:light-dark(#5d5d58,#a6a59f);--plane:light-dark(#d8d8d4,#2b2b29);--plane2:light-dark(#efefec,#232321);--y:#ffe600;--yink:#111;--ok:light-dark(#1f7a3d,#6fd08f);--bad:light-dark(#b3261e,#ff8a80);--code:light-dark(#f4f4f1,#121211)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Hanken Grotesk","Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+pre{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto 20px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;margin:0;font-weight:700;text-wrap:balance}
+.sub{color:var(--mute);margin:6px 0 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;max-width:1240px;margin:0 auto}
+.chip{min-height:44px;padding:8px 14px;border:1px solid var(--plane);background:var(--bg);border-radius:999px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.opts{display:flex;gap:8px;align-items:center;color:var(--mute);font-size:14px}
+.opts select{font:inherit;font-size:16px;min-height:44px;padding:6px 10px;border:1px solid var(--plane);border-radius:8px;background:var(--bg);color:var(--ink)}
+</style>
+<header class="band" style="padding-bottom:12px">
+  <div class="top">
+    <div>
+      <h1>기말 범위에서 끝없이 나오는 문제</h1>
+      <p class="sub">TCP/IP 소켓 프로그래밍 9·10·12·18장. 범위를 고르고 새 문제를 누르면 AI가 매번 새로 출제해요. 객관식과 주관식(단답형) 모두 나와요.</p>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:12px">
+    <label class="opts">유형
+      <select id="kind"><option value="섞어서">섞어서</option><option value="객관식">객관식</option><option value="주관식">주관식</option></select>
+    </label>
+    <label class="opts">난이도
+      <select id="level"><option value="기본">기본</option><option value="어려움">어려움</option><option value="코드 빈칸">코드 빈칸 위주</option></select>
+    </label>
+    </div>
+  </div>
+  <div class="chips" id="chips" role="group" aria-label="출제 범위"></div>
+</header>
+
+<style>
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:24px;max-width:1240px;margin:0 auto}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--plane2);border-radius:16px;padding:clamp(18px,3vw,32px);min-height:420px;position:relative}
+.card::before{content:"";position:absolute;left:0;top:0;right:0;height:8px;background:var(--y);border-radius:16px 16px 0 0}
+.meta{font-size:13px;color:var(--mute);margin:4px 0 10px}
+.q{font-size:clamp(19px,2.2vw,24px);line-height:1.4;font-weight:500;margin:0 0 16px;white-space:pre-wrap}
+pre.code{background:var(--code);border:1px solid var(--plane);border-radius:10px;padding:14px 16px;font:14px/1.6 "IBM Plex Mono",ui-monospace,monospace;margin:0 0 16px;white-space:pre}
+.choices{display:grid;gap:10px}
+.ch{display:flex;gap:12px;align-items:flex-start;text-align:left;width:100%;min-height:52px;padding:12px 14px;border:1px solid var(--plane);background:var(--bg);border-radius:12px;white-space:pre-wrap;font-size:16px}
+.ch b{flex:none;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:var(--plane);font-size:14px}
+.ch:hover:not(:disabled){border-color:var(--ink)}
+.ch.right{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}.ch.right b{background:var(--ok);color:var(--bg)}
+.ch.wrong{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}.ch.wrong b{background:var(--bad);color:var(--bg)}
+.ch:disabled{cursor:default}
+.exp{margin-top:16px;padding:14px 16px;border-left:4px solid var(--y);background:var(--bg);border-radius:0 10px 10px 0;white-space:pre-wrap}
+.exp strong{display:block;margin-bottom:4px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+.go{min-height:48px;padding:10px 22px;border:0;border-radius:10px;background:var(--y);color:var(--yink);font-weight:700}
+.go:disabled{opacity:.5;cursor:wait}
+.ghost{min-height:48px;padding:10px 18px;border:1px solid var(--plane);border-radius:10px;background:transparent}
+.state{color:var(--mute);display:grid;place-items:center;min-height:300px;text-align:center}
+.dots span{display:inline-block;width:8px;height:8px;margin:0 3px;border-radius:50%;background:var(--ink);animation:b 1s infinite}
+.dots span:nth-child(2){animation-delay:.15s}.dots span:nth-child(3){animation-delay:.3s}
+@keyframes b{0%,80%,100%{opacity:.2}40%{opacity:1}}
+.err{color:var(--bad)}
+.sa{display:flex;flex-wrap:wrap;gap:10px}
+.sa input{flex:1 1 240px;font:16px "IBM Plex Mono",ui-monospace,monospace;min-height:52px;padding:10px 14px;border:1px solid var(--plane);border-radius:12px;background:var(--bg);color:var(--ink)}
+.sa input:focus-visible{outline:3px solid var(--y);outline-offset:1px}
+.sa input.right{border-color:var(--ok);box-shadow:inset 0 0 0 1px var(--ok)}.sa input.wrong{border-color:var(--bad);box-shadow:inset 0 0 0 1px var(--bad)}
+.sa .go{min-width:96px}
+.model{margin-top:8px;font:15px "IBM Plex Mono",ui-monospace,monospace}
+.fix{margin-top:10px;min-height:40px;padding:6px 12px;border:1px solid var(--plane);border-radius:8px;background:transparent;font-size:14px}
+.inerr{color:var(--bad);font-size:13px;width:100%;margin:0}
+</style>
+<main class="band" style="padding-top:8px">
+<div class="wrap">
+  <section class="card" aria-live="polite">
+    <div id="qa"><div class="state"><div><p style="font-size:20px;color:var(--ink);margin:0 0 8px">범위를 고르고 시작하세요</p><p style="margin:0">전체를 고르면 9개 범위에서 골고루 나와요.</p></div></div></div>
+    <div class="row">
+      <button class="go" id="next">새 문제</button>
+      <button class="ghost" id="hint" hidden>힌트 보기</button>
+    </div>
+  </section>
+
+  <style>
+  aside{display:grid;gap:16px;align-content:start}
+  .box{border:1px solid var(--plane);border-radius:14px;padding:18px}
+  .big{font-size:44px;line-height:1;font-weight:700}
+  .bar{height:10px;background:var(--plane);border-radius:6px;overflow:hidden;margin:12px 0 6px}.bar i{display:block;height:100%;background:var(--y)}
+  .small{font-size:13px;color:var(--mute)}
+  .tp{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 10px;font-size:14px;margin:0}
+  .tp dd{margin:0;text-align:right;white-space:nowrap}
+  .hist{list-style:none;margin:0;padding:0;display:grid;gap:8px;font-size:14px}
+  .hist li{display:flex;gap:8px}.hist li span:first-child{flex:none;font-weight:700}
+  </style>
+  <aside>
+    <div class="box">
+      <div class="small">이번 세션 정답률</div>
+      <div class="big" id="rate">–</div>
+      <div class="bar"><i id="rbar" style="width:0%"></i></div>
+      <div class="small" id="cnt">아직 푼 문제가 없어요</div>
+      <button class="ghost" id="reset" style="margin-top:12px;min-height:40px;font-size:14px">기록 지우기</button>
+    </div>
+    <div class="box">
+      <div class="small" style="margin-bottom:8px">범위별 결과</div>
+      <dl class="tp" id="bytopic"><dt class="small">아직 없음</dt><dd></dd></dl>
+    </div>
+    <div class="box">
+      <div class="small" style="margin-bottom:8px">최근 문제</div>
+      <ul class="hist" id="hist"><li class="small">아직 없음</li></ul>
+    </div>
+  </aside>
+</div>
+</main>
+
+<script>
+{
+/* ▼ Cloudflare Worker 주소로 바꾸세요 (README 참고). API 키는 여기에 절대 넣지 마세요. */
+const WORKER_URL="https://tcpipquiz.louise1230.workers.dev/";
+const TOPICS=[
+ {id:1,name:"1. 소켓 옵션"},
+ {id:2,name:"2. 자식 반환값 읽기"},
+ {id:3,name:"3. 시그널"},
+ {id:4,name:"4. 시그널로 좀비 없애기"},
+ {id:5,name:"5. 멀티프로세스 에코 서버"},
+ {id:6,name:"6. fd_set의 1"},
+ {id:7,name:"7. select 흐름"},
+ {id:8,name:"8. 쓰레드 생성과 소멸"},
+ {id:9,name:"9. 임계영역과 뮤텍스"}
+];
+const $=s=>document.querySelector(s);
+let sel=new Set([0]);
+let cur=null, answered=false, prefetch=null, busy=false;
+let log={total:0,right:0,by:{},recent:[]};
+try{const s=JSON.parse(localStorage.getItem("sockquiz")||"null");if(s&&s.total!=null)log=s;const t=JSON.parse(localStorage.getItem("sockquiz_sel")||"null");if(Array.isArray(t)&&t.length)sel=new Set(t)}catch(e){}
+const save=()=>{try{localStorage.setItem("sockquiz",JSON.stringify(log));localStorage.setItem("sockquiz_sel",JSON.stringify([...sel]))}catch(e){}};
+
+function drawChips(){
+  const all=[{id:0,name:"전체"},...TOPICS];
+  const box=$("#chips");box.innerHTML="";
+  all.forEach(t=>{const b=document.createElement("button");b.className="chip";b.textContent=t.name;b.setAttribute("aria-pressed",sel.has(t.id));
+    b.onclick=()=>{if(t.id===0){sel=new Set([0])}else{sel.delete(0);sel.has(t.id)?sel.delete(t.id):sel.add(t.id);if(!sel.size)sel.add(0)}prefetch=null;save();drawChips()};
+    box.appendChild(b)});
+}
+function drawStats(){
+  if(!log.total){$("#rate").textContent="–";$("#rbar").style.width="0%";$("#cnt").textContent="아직 푼 문제가 없어요"}
+  else{const p=Math.round(log.right/log.total*100);$("#rate").textContent=p+"%";$("#rbar").style.width=p+"%";$("#cnt").textContent=log.total+"문제 중 "+log.right+"개 정답"}
+  const dl=$("#bytopic");dl.innerHTML="";const ks=Object.keys(log.by);
+  if(!ks.length){const dt=document.createElement("dt");dt.className="small";dt.textContent="아직 없음";dl.appendChild(dt)}
+  TOPICS.filter(t=>log.by[t.id]).forEach(t=>{const r=log.by[t.id];const dt=document.createElement("dt");dt.textContent=t.name;const dd=document.createElement("dd");dd.textContent=r[0]+" / "+r[1];dl.append(dt,dd)});
+  const ul=$("#hist");ul.innerHTML="";
+  if(!log.recent.length){const li=document.createElement("li");li.className="small";li.textContent="아직 없음";ul.appendChild(li)}
+  log.recent.slice(0,6).forEach(r=>{const li=document.createElement("li");const a=document.createElement("span");a.textContent=r.ok?"O":"X";a.style.color=r.ok?"var(--ok)":"var(--bad)";const b=document.createElement("span");b.textContent=r.q;li.append(a,b);ul.appendChild(li)});
+}
+function pickTopic(){const pool=sel.has(0)?TOPICS:TOPICS.filter(t=>sel.has(t.id));return pool[Math.floor(Math.random()*pool.length)]}
+
+async function makeQuestion(){
+  if(WORKER_URL.includes("YOUR-WORKER")) throw {message:"index.html의 WORKER_URL을 내 Worker 주소로 바꿔 주세요."};
+  const t=pickTopic(), lv=$("#level").value;
+  const k=$("#kind").value, kind=k==="섞어서"?(Math.random()<.5?"객관식":"주관식"):k;
+  const avoid=log.recent.slice(0,10).map(r=>r.q);
+  let r;
+  try{r=await fetch(WORKER_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({topic:t.id,level:lv,kind,avoid})})}
+  catch(e){throw {message:"서버에 연결하지 못했어요. 인터넷이나 WORKER_URL을 확인해 주세요."}}
+  if(r.status===429) throw {code:"rate_limited"};
+  const v=await r.json().catch(()=>null);
+  if(!r.ok||!v) throw {message:(v&&v.error)||"문제를 가져오지 못했어요. 다시 눌러 주세요."};
+  v.kind=kind;
+  if(kind==="주관식"){if(typeof v.answer!=="string"||!v.answer.trim()) throw {message:"문제 형식이 이상해요. 다시 시도해 주세요."};if(!Array.isArray(v.accept))v.accept=[]}
+  else if(!Array.isArray(v.choices)||v.choices.length!==4||!(v.answer>=0&&v.answer<4)) throw {message:"문제 형식이 이상해요. 다시 시도해 주세요."};
+  v.topic=t;return v;
+}
+async function aiGrade(q,user){
+  const r=await fetch(WORKER_URL,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({mode:"grade",question:q.question+(q.code?"\n"+q.code:""),answer:q.answer,user})});
+  const v=await r.json().catch(()=>null);
+  if(!r.ok||!v||typeof v.correct!=="boolean") throw new Error("grade");
+  return v;
+}
+function loading(){const qa=$("#qa");qa.innerHTML='<div class="state"><div><div class="dots" aria-hidden="true"><span></span><span></span><span></span></div><p>문제를 만드는 중이에요</p></div></div>'}
+function showErr(e){
+  const qa=$("#qa");qa.innerHTML="";const d=document.createElement("div");d.className="state";const p=document.createElement("p");p.className="err";
+  p.textContent=e&&e.code==="rate_limited"?"요청이 많아서 잠시 쉬어야 해요. 조금 뒤에 다시 눌러 주세요.":(e&&e.message)||"문제를 가져오지 못했어요. 다시 눌러 주세요.";
+  d.appendChild(p);qa.appendChild(d);
+}
+function render(q){
+  cur=q;answered=false;
+  const qa=$("#qa");qa.innerHTML="";
+  const m=document.createElement("div");m.className="meta";m.textContent=q.topic.name+" · "+q.kind+" · "+$("#level").value;qa.appendChild(m);
+  const h=document.createElement("p");h.className="q";h.textContent=q.question;qa.appendChild(h);
+  if(q.code&&String(q.code).trim()){const pre=document.createElement("pre");pre.className="code";pre.textContent=q.code;qa.appendChild(pre)}
+  if(q.kind==="주관식"){renderShort(q,qa);$("#hint").hidden=!q.hint;return}
+  const c=document.createElement("div");c.className="choices";
+  q.choices.forEach((txt,i)=>{const b=document.createElement("button");b.className="ch";const n=document.createElement("b");n.textContent=i+1;const s=document.createElement("span");s.textContent=txt;b.append(n,s);b.onclick=()=>pick(i);c.appendChild(b)});
+  qa.appendChild(c);
+  $("#hint").hidden=!q.hint;
+}
+function record(ok){
+  log.total++;if(ok)log.right++;const k=cur.topic.id;log.by[k]=log.by[k]||[0,0];if(ok)log.by[k][0]++;log.by[k][1]++;
+  log.recent.unshift({q:cur.question.slice(0,60),ok});log.recent=log.recent.slice(0,20);save();drawStats();
+}
+function flip(ok){
+  const k=cur.topic.id;if(ok){log.right++;log.by[k][0]++}else{log.right--;log.by[k][0]--}
+  if(log.recent[0])log.recent[0].ok=ok;save();drawStats();
+}
+const norm=x=>String(x||"").toLowerCase().replace(/\s+/g,"").replace(/;+$/,"");
+function renderShort(q,qa){
+  const f=document.createElement("form");f.className="sa";
+  const inp=document.createElement("input");inp.id="ans";inp.placeholder="답을 입력하세요";inp.autocomplete="off";inp.setAttribute("aria-label","답");
+  const b=document.createElement("button");b.className="go";b.type="submit";b.textContent="제출";
+  const g=document.createElement("button");g.className="ghost";g.type="button";g.textContent="모르겠어요";
+  const er=document.createElement("p");er.className="inerr";er.id="inerr";
+  f.append(inp,b,g,er);qa.appendChild(f);
+  inp.oninput=()=>{er.textContent=""};
+  f.onsubmit=e=>{e.preventDefault();if(!inp.value.trim()){er.textContent="답을 먼저 입력하세요";inp.focus();return}submitShort(inp.value.trim())};
+  g.onclick=()=>submitShort("");
+  setTimeout(()=>inp.focus(),0);
+}
+async function submitShort(user){
+  if(answered||!cur)return;answered=true;
+  const inp=$("#ans");inp.disabled=true;document.querySelectorAll(".sa button").forEach(x=>x.disabled=true);$("#hint").hidden=true;
+  let ok=false,comment="",auto=true;
+  if(user){
+    const keys=[cur.answer,...cur.accept].map(norm);
+    if(keys.includes(norm(user)))ok=true;
+    else{
+      const wait=document.createElement("p");wait.className="small";wait.textContent="표현이 달라서 AI가 채점하는 중이에요...";$("#qa").appendChild(wait);
+      try{const v=await aiGrade(cur,user);ok=v.correct;comment=v.comment||""}catch(e){auto=false;comment="자동 채점에 실패했어요. 모범 답과 비교해서 아래 버튼으로 직접 정해 주세요."}
+      wait.remove();
+    }
+  }
+  inp.classList.add(ok?"right":"wrong");
+  const ex=document.createElement("div");ex.className="exp";
+  const st=document.createElement("strong");st.textContent=!user?"정답 공개":ok?"정답이에요":"아쉬워요";
+  const md=document.createElement("div");md.className="model";md.textContent="모범 답: "+cur.answer+(cur.accept.length?"  (인정: "+cur.accept.join(", ")+")":"");
+  ex.append(st,md);
+  if(comment){const c=document.createElement("div");c.style.marginTop="6px";c.textContent=comment;ex.appendChild(c)}
+  const tx=document.createElement("div");tx.style.marginTop="6px";tx.textContent=cur.explanation||"";ex.appendChild(tx);
+  $("#qa").appendChild(ex);
+  record(ok);
+  if(user){
+    let now=ok;const fx=document.createElement("button");fx.className="fix";
+    const lab=()=>{fx.textContent=now?"채점이 틀렸어요 → 오답으로 바꾸기":"채점이 틀렸어요 → 정답으로 바꾸기"};lab();
+    fx.onclick=()=>{now=!now;flip(now);inp.classList.toggle("right",now);inp.classList.toggle("wrong",!now);st.textContent=now?"정답이에요 (직접 정정)":"아쉬워요 (직접 정정)";lab()};
+    ex.appendChild(fx);
+  }
+  prefetch=makeQuestion().catch(()=>null);
+}
+function pick(i){
+  if(answered||!cur)return;answered=true;
+  const bs=[...document.querySelectorAll(".ch")];bs.forEach(b=>b.disabled=true);
+  bs[cur.answer].classList.add("right");const ok=i===cur.answer;if(!ok)bs[i].classList.add("wrong");
+  const ex=document.createElement("div");ex.className="exp";const st=document.createElement("strong");st.textContent=ok?"정답이에요":"아쉬워요. 정답은 "+(cur.answer+1)+"번";const tx=document.createElement("div");tx.textContent=cur.explanation||"";ex.append(st,tx);$("#qa").appendChild(ex);
+  record(ok);
+  $("#hint").hidden=true;
+  prefetch=makeQuestion().catch(()=>null);
+}
+async function next(){
+  if(busy)return;busy=true;$("#next").disabled=true;
+  try{
+    let q=null;if(prefetch){q=await prefetch;prefetch=null}
+    if(!q){loading();q=await makeQuestion()}
+    render(q);
+  }catch(e){showErr(e)}
+  busy=false;$("#next").disabled=false;
+}
+$("#next").onclick=next;
+$("#hint").onclick=()=>{if(!cur||!cur.hint)return;const p=document.createElement("p");p.className="small";p.style.marginTop="12px";p.textContent="힌트: "+cur.hint;$("#qa").appendChild(p);$("#hint").hidden=true};
+$("#reset").onclick=()=>{log={total:0,right:0,by:{},recent:[]};save();drawStats()};
+$("#level").onchange=()=>{prefetch=null};$("#kind").onchange=()=>{prefetch=null};
+drawChips();drawStats();
+}
+</script>
+</body>
+</html>
